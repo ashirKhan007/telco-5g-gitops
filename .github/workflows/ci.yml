@@ -16,11 +16,15 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash scripts/validate.sh
 
-  # Builds the whole platform in a real cluster, connects phones, then breaks things.
-  platform-test:
-    needs: validate
+  # Builds the whole platform in a real cluster, connects phones, then breaks one thing.
+  # Each drill gets its own cluster, so they run at the same time and cannot affect each other.
+  drill:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        drill: [upf, amf, smf, drift, triage]
     env:
       REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -32,8 +36,8 @@ jobs:
         run: bash scripts/verify.sh
       - name: 5G metrics
         run: kubectl get --raw "/api/v1/namespaces/core-5g/services/open5gs-amf-metrics:9090/proxy/metrics" | grep -v '^#' | head -30; kubectl get --raw "/api/v1/namespaces/core-5g/services/open5gs-upf-metrics:9090/proxy/metrics" | grep -v '^#' | head -20
-      - name: Failure drills
-        run: OUT=results.md bash scripts/drills.sh && cat results.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Break it and measure
+        run: OUT=result.md bash scripts/drills.sh ${{ matrix.drill }}
       - name: Diagnostics
         if: failure()
         run: |
@@ -46,6 +50,21 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: drill-results
-          path: results.md
+          name: drill-${{ matrix.drill }}
+          path: result.md
           if-no-files-found: ignore
+
+  report:
+    needs: drill
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: drill-*
+      - run: |
+          {
+            echo "| Failure | Component ready again | Phone already online | New phone can connect |"
+            echo "|---|---|---|---|"
+            for d in upf amf smf drift; do cat "drill-$d/result.md"; done
+            echo; cat drill-triage/result.md
+          } | tee -a "$GITHUB_STEP_SUMMARY"
