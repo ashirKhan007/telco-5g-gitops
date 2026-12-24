@@ -1,0 +1,30 @@
+jenkins:
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: http://localhost:8080/
+jobs:
+  # One build per branch. New commits are picked up every 5 minutes.
+  - script: |
+      multibranchPipelineJob('telco-5g') {
+        branchSources {
+          git {
+            id('telco-5g-gitops')
+            remote('${REPO_URL:-https://github.com/ashirKhan007/telco-5g-gitops.git}')
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('5')
+          }
+        }
+      }

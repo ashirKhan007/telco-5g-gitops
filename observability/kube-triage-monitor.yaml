@@ -1,0 +1,13 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kube-triage
+spec:
+  namespaceSelector:
+    matchNames: [kube-triage]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-triage
+  endpoints:
+    - port: http
+      path: /metrics/
