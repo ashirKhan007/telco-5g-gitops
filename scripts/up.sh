@@ -25,6 +25,11 @@ for ns in core-5g kube-triage monitoring; do
   kubectl -n "$ns" wait deployment --all --for=condition=Available --timeout=5m
 done
 for app in open5gs ueransim-gnb monitoring kube-triage; do
-  kubectl -n argocd wait "application/$app" --for=jsonpath='{.status.health.status}'=Healthy --timeout=3m
+  # Argo CD can keep showing an old status for minutes, so ask it to look again.
+  for attempt in 1 2 3 4 5 6; do
+    kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=normal --overwrite >/dev/null
+    kubectl -n argocd wait "application/$app" --for=jsonpath='{.status.health.status}'=Healthy --timeout=30s && break
+    [[ $attempt -lt 6 ]] || exit 1
+  done
 done
 kubectl -n argocd get applications
