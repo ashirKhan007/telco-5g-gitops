@@ -1,0 +1,6 @@
+repo: https://github.com/ashirKhan007/telco-5g-gitops
+revision: main
+versions:
+  open5gs: 2.4.1
+  ueransim: 0.2.6
+  prometheusStack: 96.9.5

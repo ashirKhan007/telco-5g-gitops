@@ -1,0 +1,17 @@
+# Reads failing pods and explains the likely cause.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-triage
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ashirKhan007/kube-triage
+    targetRevision: 22be9eda689542e16d3789043fdd839c242b9c85
+    path: deploy/base
+    kustomize:
+      images: ["kube-triage=ghcr.io/ashirkhan007/kube-triage:d011854de9f25a3398355e2f4110ebfbfa48cf3b"]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-triage
+  {{- include "sync" . | nindent 2 }}

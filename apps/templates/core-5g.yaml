@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: open5gs
+spec:
+  project: default
+  sources:
+    - repoURL: registry-1.docker.io/gradiantcharts
+      chart: open5gs
+      targetRevision: {{ .Values.versions.open5gs }}
+      helm:
+        valueFiles: [$repo/values/open5gs.yaml]
+    - repoURL: {{ .Values.repo }}
+      targetRevision: {{ .Values.revision }}
+      ref: repo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: core-5g
+  {{- include "sync" . | nindent 2 }}
+---
+# Simulated radio tower and phones.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ueransim-gnb
+spec:
+  project: default
+  sources:
+    - repoURL: registry-1.docker.io/gradiantcharts
+      chart: ueransim-gnb
+      targetRevision: {{ .Values.versions.ueransim }}
+      helm:
+        valueFiles: [$repo/values/ueransim.yaml]
+    - repoURL: {{ .Values.repo }}
+      targetRevision: {{ .Values.revision }}
+      ref: repo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: core-5g
+  {{- include "sync" . | nindent 2 }}

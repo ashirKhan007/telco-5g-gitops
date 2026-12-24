@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/validate.sh
+
+  # Builds the whole platform in a real cluster, connects phones, then breaks things.
+  platform-test:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1.15.0
+      - name: Deploy with Argo CD
+        run: bash scripts/up.sh
+      - name: Connect phones to the 5G core
+        run: bash scripts/verify.sh
+      - name: 5G metrics
+        run: kubectl get --raw "/api/v1/namespaces/core-5g/services/open5gs-amf-metrics:9090/proxy/metrics" | grep -v '^#' | head -30; kubectl get --raw "/api/v1/namespaces/core-5g/services/open5gs-upf-metrics:9090/proxy/metrics" | grep -v '^#' | head -20
+      - name: Failure drills
+        run: OUT=results.md bash scripts/drills.sh && cat results.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n argocd get applications -o json | jq '.items[] | {name: .metadata.name, health: .status.health, sync: .status.sync.status, conditions: .status.conditions, op: .status.operationState.message}'
+          kubectl -n core-5g get events --sort-by=.lastTimestamp | tail -30
+          kubectl -n core-5g logs deployment/ueransim-gnb --tail=40
+          kubectl -n core-5g logs deployment/ueransim-gnb-ues --tail=40
+          kubectl -n kube-triage logs deployment/kube-triage --tail=20
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: drill-results
+          path: results.md
+          if-no-files-found: ignore

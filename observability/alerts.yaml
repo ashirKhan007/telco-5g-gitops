@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: core-5g
+spec:
+  groups:
+    - name: core-5g
+      rules:
+        - alert: PodNotStarting
+          expr: |
+            max by (namespace, pod) (
+              kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff|ErrImagePull|ImagePullBackOff|CreateContainerConfigError"}
+            ) > 0
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} cannot start"
+        - alert: RadioTowerDisconnected
+          expr: sum(gnb{namespace="core-5g"}) == 0
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "No radio tower is connected to the AMF"
+        - alert: NoPhonesOnline
+          expr: sum(fivegs_upffunction_upf_sessionnbr{namespace="core-5g"}) == 0
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            summary: "The core is running, but no phone has a data session"

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: apps
+description: Argo CD applications for the 5G platform
+version: 0.1.0
