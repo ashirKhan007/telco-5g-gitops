@@ -4,7 +4,7 @@ permissions: {contents: read}
 jobs:
   compare:
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -24,14 +24,26 @@ jobs:
           kubectl -n argocd rollout status deployment/argocd-server deployment/argocd-repo-server --timeout=5m
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=3m
           sed -e "s|targetRevision: main|targetRevision: $REVISION|" -e "s|value: main|value: $REVISION|" bootstrap.yaml | kubectl apply -f -
-          until kubectl -n core-5g get deployment open5gs-nrf >/dev/null 2>&1; do sleep 2; done
+          timeout 300 bash -c 'until kubectl -n core-5g get deployment open5gs-nrf >/dev/null 2>&1; do sleep 2; done'
           kubectl -n core-5g rollout status statefulset/open5gs-mongodb --timeout=4m
           kubectl -n core-5g wait deployment --all --for=condition=Available --timeout=4m >/dev/null
           show() { echo "RESULT $MODE $1 $(kubectl -n argocd get applications -o json | jq -rc '[.items[]|.metadata.name+"="+.status.health.status]|join(" ")')"; }
           for i in 1 2 3; do sleep 15; show "t=$((i*15))"; done
           kubectl -n argocd get application open5gs -o json | jq -rc '.status.resources[]|select(.kind=="Deployment")|"RESULT argo \(.name) \(.health.status)"'
           kubectl -n core-5g get deployments -o json | jq -rc '.items[]|"RESULT real \(.metadata.name) gen=\(.metadata.generation) obs=\(.status.observedGeneration) \(.status.replicas)/\(.status.updatedReplicas)/\(.status.availableReplicas)"'
+          kubectl get ingress -A -o json | jq -rc '.items[]|"RESULT ingress \(.metadata.namespace)/\(.metadata.name) \(.status)"'
           kubectl -n argocd annotate application open5gs argocd.argoproj.io/refresh=hard --overwrite >/dev/null; sleep 20; show hard-refresh
           kubectl -n argocd rollout restart statefulset/argocd-application-controller >/dev/null
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=2m >/dev/null
           for i in 1 2 3; do sleep 10; show "after-restart=$((i*10))"; done
+          # Change one thing only: give the web UI's Ingress an address, as an ingress controller would.
+          kubectl -n core-5g get ingress -o name | xargs -I{} kubectl -n core-5g patch {} --subresource=status --type=merge -p '{"status":{"loadBalancer":{"ingress":[{"ip":"127.0.0.1"}]}}}'
+          for i in 1 2 3; do sleep 10; show "ingress-has-address=$((i*10))"; done
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n argocd get applications -o json | jq '.items[] | {name: .metadata.name, health: .status.health, sync: .status.sync.status, conditions: .status.conditions, phase: .status.operationState.phase, op: .status.operationState.message}'
+          kubectl -n argocd logs statefulset/argocd-application-controller --tail=60
+          kubectl -n argocd logs deployment/argocd-repo-server --tail=40
+          kubectl -n core-5g get events --sort-by=.lastTimestamp | tail -30
