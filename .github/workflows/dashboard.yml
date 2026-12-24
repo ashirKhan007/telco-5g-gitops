@@ -1,8 +1,6 @@
 name: Dashboard
 
 on:
-  push:
-    branches: [dashboard-check]
   workflow_dispatch:
 
 permissions:
