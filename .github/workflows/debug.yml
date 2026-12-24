@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [no-patch, patch, patch-restart]
+        mode: [evidence, crds-first]
     steps:
       - uses: actions/checkout@v7
       - uses: helm/kind-action@v1.15.0
@@ -17,12 +17,9 @@ jobs:
         run: |
           kubectl create namespace argocd
           kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml >/dev/null
-          if [ "$MODE" != no-patch ]; then
-            eval "$(grep 'patch configmap argocd-cm' scripts/up.sh)"
-          fi
-          if [ "$MODE" = patch-restart ]; then
-            kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=3m
-            kubectl -n argocd rollout restart statefulset/argocd-application-controller
+          eval "$(grep 'patch configmap argocd-cm' scripts/up.sh)"
+          if [ "$MODE" = crds-first ]; then
+            helm show crds kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts --version 96.9.5 | kubectl apply --server-side -f - | tail -1
           fi
           kubectl -n argocd rollout status deployment/argocd-server deployment/argocd-repo-server --timeout=5m
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=3m
@@ -30,9 +27,11 @@ jobs:
           until kubectl -n core-5g get deployment open5gs-nrf >/dev/null 2>&1; do sleep 2; done
           kubectl -n core-5g rollout status statefulset/open5gs-mongodb --timeout=4m
           kubectl -n core-5g wait deployment --all --for=condition=Available --timeout=4m >/dev/null
-          for i in $(seq 9); do
-            echo "RESULT $MODE t=$((i*10)) $(kubectl -n argocd get applications -o json | jq -rc '[.items[]|.metadata.name+"="+.status.health.status]|join(" ")')"
-            sleep 10
-          done
-          kubectl -n argocd get application open5gs -o jsonpath='RESULT {.status.health}{"\n"}'
-          kubectl -n argocd logs statefulset/argocd-application-controller | grep -iE 'level=(error|warn|fatal)|invalidat|customiz|watch|settings' | cut -c1-400 | sort | uniq -c | sort -rn | head -25
+          show() { echo "RESULT $MODE $1 $(kubectl -n argocd get applications -o json | jq -rc '[.items[]|.metadata.name+"="+.status.health.status]|join(" ")')"; }
+          for i in 1 2 3; do sleep 15; show "t=$((i*15))"; done
+          kubectl -n argocd get application open5gs -o json | jq -rc '.status.resources[]|select(.kind=="Deployment")|"RESULT argo \(.name) \(.health.status)"'
+          kubectl -n core-5g get deployments -o json | jq -rc '.items[]|"RESULT real \(.metadata.name) gen=\(.metadata.generation) obs=\(.status.observedGeneration) \(.status.replicas)/\(.status.updatedReplicas)/\(.status.availableReplicas)"'
+          kubectl -n argocd annotate application open5gs argocd.argoproj.io/refresh=hard --overwrite >/dev/null; sleep 20; show hard-refresh
+          kubectl -n argocd rollout restart statefulset/argocd-application-controller >/dev/null
+          kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=2m >/dev/null
+          for i in 1 2 3; do sleep 10; show "after-restart=$((i*10))"; done
