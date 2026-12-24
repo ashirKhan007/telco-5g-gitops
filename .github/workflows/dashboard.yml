@@ -1,0 +1,52 @@
+name: Dashboard
+
+on:
+  push:
+    branches: [dashboard-check]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Opens the Grafana dashboard with real data, checks every query and takes screenshots.
+  screenshot:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1.15.0
+      - run: bash scripts/up.sh
+      - run: bash scripts/verify.sh
+      - name: Send traffic for four minutes
+        run: |
+          source scripts/lib.sh
+          end=$((SECONDS + 240)); ok=0; failed=0
+          while ((SECONDS < end)); do phone_online && ok=$((ok + 1)) || failed=$((failed + 1)); sleep 2; done
+          echo "Requests through the 5G tunnel: $ok ok, $failed failed"
+      - name: Open Grafana and Prometheus
+        run: |
+          npm install --prefix "$RUNNER_TEMP" --no-save playwright-core >/dev/null
+          kubectl -n monitoring port-forward service/monitoring-grafana 3000:80 >/dev/null 2>&1 &
+          kubectl -n monitoring port-forward service/prometheus-operated 9090 >/dev/null 2>&1 &
+          for url in localhost:3000/api/health localhost:9090/-/ready; do
+            curl -sSf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null "$url"
+          done
+      - name: Healthy core
+        run: NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/dashboard.js dashboard-healthy.png
+      - name: Broken release
+        run: |
+          OUT=triage.md bash scripts/drills.sh triage &
+          sleep 150
+          NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/dashboard.js dashboard-broken-release.png
+          wait $!
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dashboard
+          path: dashboard-*.png
+      - name: Diagnostics
+        if: failure()
+        run: kubectl get pods -A; kubectl -n monitoring get services
