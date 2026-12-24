@@ -38,10 +38,10 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/dashboard.js dashboard-healthy.png
       - name: Broken release
         run: |
-          OUT=triage.md bash scripts/drills.sh triage &
-          sleep 150
+          kubectl -n core-5g run amf-canary --image=docker.io/gradiant/open5gs:does-not-exist --restart=Never
+          timeout 420 bash -c 'until kubectl -n kube-triage logs deployment/kube-triage --tail=-1 | grep "diagnosis.*amf-canary"; do sleep 3; done'
+          sleep 45 # Prometheus reads kube-triage every 30 seconds.
           NODE_PATH="$RUNNER_TEMP/node_modules" node scripts/dashboard.js dashboard-broken-release.png
-          wait $!
       - uses: actions/upload-artifact@v7
         if: always()
         with:

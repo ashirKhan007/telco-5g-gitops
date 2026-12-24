@@ -1,3 +1,8 @@
+# kind keeps these metrics on localhost, so Prometheus cannot read them and would raise false alerts.
+kubeEtcd: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}
 prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false

@@ -11,12 +11,14 @@ kubectl apply -n argocd --server-side --force-conflicts \
 # The ueransim-gnb chart 0.2.6 has an autoscaler that points at a StatefulSet, but the chart creates a
 # Deployment. It never scales anything (maximum is 1), so do not let it mark the application as broken.
 kubectl -n argocd patch configmap argocd-cm --type merge -p '{"data":{"resource.customizations.health.autoscaling_HorizontalPodAutoscaler":"hs = {}\nhs.status = \"Healthy\"\nreturn hs\n"}}'
+# Argo CD does not report the health of an Application by default. The sync waves in apps/ need it.
+kubectl -n argocd patch configmap argocd-cm --type merge -p '{"data":{"resource.customizations.health.argoproj.io_Application":"hs = {}\nhs.status = \"Progressing\"\nif obj.status ~= nil and obj.status.health ~= nil and obj.status.health.status ~= nil then\n  hs.status = obj.status.health.status\nend\nreturn hs\n"}}'
 kubectl -n argocd rollout status deployment/argocd-server deployment/argocd-repo-server --timeout=5m
 sed -e "s|targetRevision: main|targetRevision: $REVISION|" -e "s|value: main|value: $REVISION|" bootstrap.yaml | kubectl apply -f -
 
 for app in open5gs ueransim-gnb monitoring kube-triage; do
   echo "Waiting for $app"
-  timeout 60 bash -c "until kubectl -n argocd get application $app >/dev/null 2>&1; do sleep 2; done"
+  timeout 600 bash -c "until kubectl -n argocd get application $app >/dev/null 2>&1; do sleep 2; done"
   kubectl -n argocd wait "application/$app" --for=jsonpath='{.status.operationState.phase}'=Succeeded --timeout=5m
 done
 # An application can look healthy before its pods exist, so check the pods themselves.

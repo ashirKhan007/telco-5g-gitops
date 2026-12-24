@@ -22,7 +22,7 @@ const kubectl = (...args) => execFileSync("kubectl", ["-n", "monitoring", ...arg
   const login = [secret["admin-user"], secret["admin-password"]].map((v) => Buffer.from(v, "base64").toString()).join(":");
   const browser = await chromium.launch({ channel: "chrome" });
   const page = await browser.newPage({
-    viewport: { width: 1600, height: 1720 },
+    viewport: { width: 1600, height: 1630 },
     extraHTTPHeaders: { Authorization: "Basic " + Buffer.from(login).toString("base64") },
   });
   await page.goto(`http://localhost:3000/d/${dashboard.uid}?kiosk&theme=dark&from=now-10m&to=now`);

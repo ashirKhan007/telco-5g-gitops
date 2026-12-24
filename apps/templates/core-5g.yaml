@@ -23,6 +23,9 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: ueransim-gnb
+  annotations:
+    # Starts after the core is healthy. Phones that start before their subscriber records exist are rejected.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   project: default
   sources:

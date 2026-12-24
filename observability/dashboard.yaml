@@ -1328,6 +1328,7 @@ data:
               "unit": "none",
               "decimals": 0,
               "min": 0,
+              "displayName": "${__field.labels.rule}",
               "noValue": "No findings yet",
               "color": {
                 "mode": "thresholds"
