@@ -5,11 +5,16 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 OUT=${OUT:-results.md}
 
-restart_phones() { kubectl -n "$NS" rollout restart "$PHONES" >/dev/null; kubectl -n "$NS" rollout status "$PHONES" --timeout=2m >/dev/null; }
-restart_radio() {
-  kubectl -n "$NS" rollout restart deployment/ueransim-gnb >/dev/null
-  kubectl -n "$NS" rollout status deployment/ueransim-gnb --timeout=2m >/dev/null
-  restart_phones
+restart_phones() { restart "$PHONES"; }
+restart_radio() { restart ueransim-gnb; restart_phones; }
+
+# ready_at DEPLOYMENT OLD_PODS: prints when a pod that is not one of OLD_PODS became ready (Unix time).
+# "rollout status" is not enough: it also succeeds while the deployment is scaled to zero.
+ready_at() {
+  local new
+  new=$(pods_of "$1" | grep -vxF "$2") || return 1
+  # shellcheck disable=SC2086  # one argument per pod
+  kubectl -n "$NS" get $new -o json | jq -er '[(.items // [.])[].status.conditions[]? | select(.type == "Ready" and .status == "True") | .lastTransitionTime | fromdateiso8601] | min // empty'
 }
 
 # drill NAME DEPLOYMENT COMMAND...
@@ -17,6 +22,9 @@ drill() {
   local name=$1 target=$2; shift 2
   wait_online 120 || { restart_radio; wait_online 180; }
   echo "== $name"
+  local old began at
+  old=$(pods_of "$target")
+  began=$(date +%s)
   local start=$SECONDS down="" up="" ready="" calm=$SECONDS
   "$@" >/dev/null
   # Watch the connected phone for up to 2 minutes. Stop early once the component is ready
@@ -29,8 +37,8 @@ drill() {
       up=""
       calm=$SECONDS
     fi
-    if [[ -z $ready && $((SECONDS - start)) -gt 3 ]] && kubectl -n "$NS" rollout status "deployment/$target" --timeout=1s >/dev/null 2>&1; then
-      ready=$((SECONDS - start))
+    if [[ -z $ready ]] && at=$(ready_at "$target" "$old" 2>/dev/null); then
+      ready=$((at - began))
       calm=$SECONDS
     fi
     [[ -n $ready ]] && ((SECONDS - calm >= 30)) && break
@@ -48,9 +56,8 @@ drill() {
 }
 
 kill_pod() {
-  local labels
-  labels=$(kubectl -n "$NS" get deployment "$1" -o json | jq -r '.spec.selector.matchLabels | to_entries | map("\(.key)=\(.value)") | join(",")')
-  kubectl -n "$NS" delete pod -l "$labels" --wait=false
+  # shellcheck disable=SC2046  # one argument per pod
+  kubectl -n "$NS" delete $(pods_of "$1") --wait=false
 }
 
 # A pod with a wrong image should raise an alert and reach kube-triage with no human action.
