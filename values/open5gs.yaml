@@ -2,6 +2,9 @@
 # Lab only. The subscriber keys are public examples, not real SIM keys.
 webui:
   enabled: true
+  # Nothing in this lab serves Ingress, so it never gets an address and Argo CD would wait for it forever.
+  ingress:
+    enabled: false
 mongodb:
   persistence:
     enabled: false
