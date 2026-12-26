@@ -1,0 +1,28 @@
+name: Spike
+on:
+  push:
+    branches: [spike/banking-pack]
+permissions:
+  contents: read
+jobs:
+  spike:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1.15.0
+      - name: Core and phones
+        run: |
+          kubectl create ns core-5g
+          kubectl apply -f spike/servers.yaml
+          no="--set smf.metrics.serviceMonitor.enabled=false --set amf.metrics.serviceMonitor.enabled=false --set upf.metrics.serviceMonitor.enabled=false"
+          helm install open5gs oci://registry-1.docker.io/gradiantcharts/open5gs --version 2.4.1 -n core-5g -f values/open5gs.yaml $no
+          kubectl -n core-5g rollout status statefulset/open5gs-mongodb --timeout=5m
+          kubectl -n core-5g wait deployment --all --for=condition=Available --timeout=6m
+          helm install ueransim-gnb oci://registry-1.docker.io/gradiantcharts/ueransim-gnb --version 0.2.6 -n core-5g -f values/ueransim.yaml
+          kubectl -n core-5g wait deployment --all --for=condition=Available --timeout=3m
+          bash scripts/verify.sh
+      - name: Experiment
+        run: bash spike/run.sh
+      - if: failure()
+        run: kubectl get pods -A; kubectl -n core-5g logs deployment/ueransim-gnb-ues --tail=30
